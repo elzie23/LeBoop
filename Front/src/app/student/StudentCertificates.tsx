@@ -8,6 +8,11 @@ const styles = `
     display: flex;
     flex-direction: column;
     width: 100%;
+    max-width: 1200px;
+    min-width: 0;
+    margin: 0 auto;
+    padding: 1.5rem;
+    box-sizing: border-box;
     gap: 2rem;
     color: #f1f5f9;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -48,6 +53,9 @@ const styles = `
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
+    width: 100%;
+    min-width: 0; 
+    box-sizing: border-box;
   }
 
   .certs-form-title {
@@ -59,8 +67,8 @@ const styles = `
 
   .certs-form-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.15rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
   }
 
   @media (max-width: 768px) {
@@ -71,6 +79,7 @@ const styles = `
 
   .certs-field {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     gap: 0.45rem;
   }
@@ -142,10 +151,26 @@ const styles = `
 
   /* Grid s potvrdama */
   .certs-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.25rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+.cert-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .certs-grid {
+    grid-template-columns: 1fr;
   }
+}
 
   @media (max-width: 768px) {
     .certs-grid {
@@ -185,7 +210,9 @@ const styles = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    min-width: 0;
     margin-bottom: 0.75rem;
   }
 
@@ -197,6 +224,12 @@ const styles = `
     padding: 0.25rem 0.6rem;
     border-radius: 0.5rem;
     border: 1px solid rgba(51, 65, 85, 0.6);
+    display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   }
 
   .cert-status {
@@ -207,6 +240,8 @@ const styles = `
     font-weight: 600;
     padding: 0.28rem 0.7rem;
     border-radius: 9999px;
+    flex-shrink: 0;
+
   }
 
   .cert-status--signed {

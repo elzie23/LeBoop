@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { useWeb3 } from '../../context/Web3Context';
 import type { SharedFieldsConfig } from '../../types';
 import { Shield, Copy, Check, ExternalLink } from 'lucide-react';
 
@@ -303,6 +304,7 @@ const styles = `
 `;
 
 export const StudentShare: React.FC = () => {
+  const { certificates, studentName, studentIndex } = useWeb3();
   const [copied, setCopied] = useState(false);
   const [config, setConfig] = useState<SharedFieldsConfig>({
     fullName: true,
@@ -319,7 +321,16 @@ export const StudentShare: React.FC = () => {
 
   // Kodiramo odabrana dopuštenja u URL parametar
   const encodedPermissions = btoa(JSON.stringify(config));
-  const shareUrl = `${window.location.origin}/verify?data=${encodedPermissions}`;
+
+  // Pridružujemo najnoviji potpisani credential token ako postoji, radi provjere na /credentials/verify
+  const latestSignedCert = certificates.find(
+    (c) => c.status === 'SIGNED' && c.universitySignature
+  );
+  const credentialParam = latestSignedCert?.universitySignature
+    ? `&credential=${encodeURIComponent(latestSignedCert.universitySignature)}`
+    : '';
+
+  const shareUrl = `${window.location.origin}/verify?data=${encodedPermissions}${credentialParam}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(shareUrl);
@@ -328,8 +339,8 @@ export const StudentShare: React.FC = () => {
   };
 
   const fieldsList: { key: keyof SharedFieldsConfig; label: string; desc: string }[] = [
-    { key: 'fullName', label: 'Ime i prezime', desc: 'Luka Marić' },
-    { key: 'studentIndex', label: 'Broj indeksa', desc: '1245/23' },
+    { key: 'fullName', label: 'Ime i prezime', desc: studentName },
+    { key: 'studentIndex', label: 'Broj indeksa', desc: studentIndex },
     { key: 'totalEcts', label: 'Ukupni ECTS bodovi', desc: 'Prikazuje samo zbroj položenih ECTS-a' },
     { key: 'gpa', label: 'Prosjek ocjena (GPA)', desc: 'Prikazuje ukupan prosjek bez pojedinačnih ocjena' },
     { key: 'detailedGrades', label: 'Detaljan popis svih ocjena', desc: 'Otkriva svaki pojedinačni kolegij i ocjenu' },

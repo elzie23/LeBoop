@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useWeb3 } from '../../context/Web3Context';
 import { BookOpen, FileCheck, QrCode, LogOut, GraduationCap } from 'lucide-react';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 const styles = `
   .student-layout {
@@ -153,6 +155,37 @@ const styles = `
     white-space: nowrap;
   }
 
+  .api-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 0.75rem;
+    border-radius: 0.65rem;
+    background: rgba(2, 6, 23, 0.6);
+    border: 1px solid rgba(51, 65, 85, 0.55);
+    font-size: 0.72rem;
+    color: #94a3b8;
+  }
+
+  .api-pill-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    padding: 0.12rem 0.45rem;
+    border-radius: 0.4rem;
+  }
+
+  .api-pill-badge--online {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+  }
+
+  .api-pill-badge--offline {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+  }
+
   .logout-btn {
     width: 100%;
     display: flex;
@@ -186,7 +219,9 @@ const styles = `
     z-index: 1;
     flex: 1;
     padding: 2rem 2.5rem;
-    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
     width: 100%;
     margin: 0 auto;
     animation: layoutFadeIn 0.35s ease-out;
@@ -203,7 +238,6 @@ const styles = `
     }
   }
 
-  /* Responzivnost za manje ekrane */
   @media (max-width: 768px) {
     .student-layout {
       flex-direction: column;
@@ -237,12 +271,13 @@ const styles = `
       margin-top: 0.5rem;
       padding-top: 0.85rem;
       flex-direction: row;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
     }
 
     .wallet-box {
-      max-width: 62%;
+      max-width: 58%;
     }
 
     .logout-btn {
@@ -259,6 +294,21 @@ const styles = `
 export const StudentLayout: React.FC = () => {
   const { walletAddress, logout } = useWeb3();
   const navigate = useNavigate();
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE_URL}/api/health`)
+      .then((res) => {
+        if (active) setApiOnline(res.ok);
+      })
+      .catch(() => {
+        if (active) setApiOnline(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -301,6 +351,17 @@ export const StudentLayout: React.FC = () => {
           <div className="wallet-box" title={walletAddress || ''}>
             <span className="wallet-dot" />
             <span className="wallet-address">{walletAddress || 'Nepovezan wallet'}</span>
+          </div>
+
+          <div className="api-pill" title={API_BASE_URL}>
+            <span>Backend API</span>
+            <span
+              className={`api-pill-badge ${
+                apiOnline ? 'api-pill-badge--online' : 'api-pill-badge--offline'
+              }`}
+            >
+              {apiOnline === null ? '...' : apiOnline ? 'ONLINE' : 'OFFLINE'}
+            </span>
           </div>
 
           <button type="button" onClick={handleLogout} className="logout-btn">

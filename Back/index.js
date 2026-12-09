@@ -5,6 +5,8 @@ const { supabase } = require('./supabase.mjs')
 const { signCredential, verifyCredential } = require('./services/credentialService.mjs')
 
 /* const supabase = supabase(); */
+const cors = require('cors');
+app.use(cors({ origin: 'http://localhost:5174' }));
 
 app.use(express.json());
 
@@ -113,9 +115,9 @@ app.post('/credentials/verify', async (req, res) => {
     }
 });
 
-app.get('/', (req, res) => {
+/*app.get('/', (req, res) => {
   res.json({ message: 'Express backend is running' });
-});
+});*/
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });

@@ -1,3 +1,4 @@
+
 export type Role = 'student' | 'admin' | null;
 
 export interface GradeRecord {

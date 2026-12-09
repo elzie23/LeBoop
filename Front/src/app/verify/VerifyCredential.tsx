@@ -1,8 +1,18 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useWeb3 } from '../../context/Web3Context';
+import {
+  verifySignedCredential,
+  type VerifyCredentialResponse,
+} from '../../services/credentialApi';
 import type { SharedFieldsConfig } from '../../types';
-import { ShieldCheck, Lock, ArrowLeft } from 'lucide-react';
+import {
+  ShieldCheck,
+  ShieldAlert,
+  Lock,
+  ArrowLeft,
+  Loader2,
+} from 'lucide-react';
 
 const styles = `
   .verify-page {
@@ -73,6 +83,12 @@ const styles = `
     animation: verifyFadeUp 0.45s ease-out;
   }
 
+  .verify-card--invalid {
+    border-color: rgba(244, 63, 94, 0.45);
+    box-shadow: 0 25px 60px -20px rgba(2, 6, 23, 0.9),
+                0 0 40px -15px rgba(244, 63, 94, 0.22);
+  }
+
   @media (max-width: 640px) {
     .verify-card {
       padding: 1.4rem;
@@ -109,9 +125,20 @@ const styles = `
     color: #34d399;
   }
 
+  .verify-shield-box--invalid {
+    background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(251, 113, 133, 0.08));
+    border-color: rgba(251, 113, 133, 0.35);
+    box-shadow: 0 0 22px rgba(244, 63, 94, 0.22);
+    color: #fb7185;
+  }
+
   .verify-shield-icon {
     width: 24px;
     height: 24px;
+  }
+
+  .verify-spin {
+    animation: verifySpin 1s linear infinite;
   }
 
   .verify-title {
@@ -127,6 +154,10 @@ const styles = `
     font-weight: 600;
     color: #34d399;
     margin: 0.2rem 0 0;
+  }
+
+  .verify-badge-sub--invalid {
+    color: #fb7185;
   }
 
   .verify-home-link {
@@ -154,6 +185,44 @@ const styles = `
   .verify-home-icon {
     width: 14px;
     height: 14px;
+  }
+
+  /* Status traka s backenda */
+  .verify-backend-status {
+    padding: 0.85rem 1rem;
+    border-radius: 0.9rem;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    font-size: 0.82rem;
+    color: #a7f3d0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .verify-backend-status--invalid {
+    background: rgba(244, 63, 94, 0.1);
+    border-color: rgba(244, 63, 94, 0.32);
+    color: #fecdd3;
+  }
+
+  .verify-backend-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 0.2rem 0.55rem;
+    border-radius: 0.45rem;
+    background: rgba(2, 6, 23, 0.65);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: #34d399;
+  }
+
+  .verify-backend-pill--invalid {
+    border-color: rgba(251, 113, 133, 0.4);
+    color: #fb7185;
   }
 
   /* Grid s podacima */
@@ -323,11 +392,24 @@ const styles = `
       transform: translateY(0);
     }
   }
+
+  @keyframes verifySpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
 `;
 
 export const VerifyCredential: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const { grades, certificates } = useWeb3();
+  const { grades, certificates, studentName, studentIndex } = useWeb3();
+
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [backendResult, setBackendResult] =
+    useState<VerifyCredentialResponse | null>(null);
 
   let permissions: SharedFieldsConfig = {
     fullName: true,
@@ -347,10 +429,53 @@ export const VerifyCredential: React.FC = () => {
     // Fallback na default dopuštenja
   }
 
+  const credentialToken = searchParams.get('credential');
+
+  useEffect(() => {
+    if (!credentialToken) {
+      setBackendResult(null);
+      return;
+    }
+
+    let cancelled = false;
+    setIsVerifying(true);
+
+    verifySignedCredential(credentialToken)
+      .then((res) => {
+        if (!cancelled) {
+          setBackendResult(res);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setBackendResult({
+            valid: false,
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Greška pri komunikaciji s verifikacijskim poslužiteljem.',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsVerifying(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [credentialToken]);
+
+  const isInvalid = backendResult !== null && !backendResult.valid;
+
   const signedGrades = grades.filter((g) => g.signedByUniversity);
   const totalEcts = signedGrades.reduce((s, g) => s + g.ects, 0);
   const gpa = signedGrades.length
-    ? (signedGrades.reduce((s, g) => s + g.grade, 0) / signedGrades.length).toFixed(2)
+    ? (
+        signedGrades.reduce((s, g) => s + g.grade, 0) / signedGrades.length
+      ).toFixed(2)
     : '0.00';
 
   return (
@@ -361,16 +486,38 @@ export const VerifyCredential: React.FC = () => {
       <div className="verify-bg-glow verify-bg-glow--indigo" />
       <div className="verify-bg-grid" />
 
-      <div className="verify-card">
+      <div className={`verify-card ${isInvalid ? 'verify-card--invalid' : ''}`}>
         <div className="verify-header">
           <div className="verify-title-group">
-            <div className="verify-shield-box">
-              <ShieldCheck className="verify-shield-icon" />
+            <div
+              className={`verify-shield-box ${
+                isInvalid ? 'verify-shield-box--invalid' : ''
+              }`}
+            >
+              {isVerifying ? (
+                <Loader2 className="verify-shield-icon verify-spin" />
+              ) : isInvalid ? (
+                <ShieldAlert className="verify-shield-icon" />
+              ) : (
+                <ShieldCheck className="verify-shield-icon" />
+              )}
             </div>
             <div>
-              <h1 className="verify-title">Verificirana Akademska Vjerodajnica</h1>
-              <p className="verify-badge-sub">
-                Kriptografski potpisano od strane Sveučilišta
+              <h1 className="verify-title">
+                {isInvalid
+                  ? 'Nevaljana ili opozvana vjerodajnica'
+                  : 'Verificirana Akademska Vjerodajnica'}
+              </h1>
+              <p
+                className={`verify-badge-sub ${
+                  isInvalid ? 'verify-badge-sub--invalid' : ''
+                }`}
+              >
+                {isVerifying
+                  ? 'Provjera kriptografskog potpisa u tijeku...'
+                  : isInvalid
+                    ? backendResult?.message || 'Potpis se ne podudara s registrom'
+                    : 'Kriptografski potpisano od strane Sveučilišta'}
               </p>
             </div>
           </div>
@@ -381,13 +528,30 @@ export const VerifyCredential: React.FC = () => {
           </Link>
         </div>
 
+        {backendResult && (
+          <div
+            className={`verify-backend-status ${
+              !backendResult.valid ? 'verify-backend-status--invalid' : ''
+            }`}
+          >
+            <span>{backendResult.message}</span>
+            <span
+              className={`verify-backend-pill ${
+                !backendResult.valid ? 'verify-backend-pill--invalid' : ''
+              }`}
+            >
+              {backendResult.status || (backendResult.valid ? 'active' : 'invalid')}
+            </span>
+          </div>
+        )}
+
         {/* Podaci koje je student otkrio */}
         <div className="verify-fields-grid">
           <div className="verify-field-box">
             <p className="verify-field-label">Ime i prezime</p>
             <p className="verify-field-value">
               {permissions.fullName ? (
-                'Luka Marić'
+                studentName
               ) : (
                 <span className="verify-hidden-value">
                   <Lock className="verify-lock-icon" /> Skriveno od strane studenta
@@ -400,7 +564,7 @@ export const VerifyCredential: React.FC = () => {
             <p className="verify-field-label">Broj indeksa</p>
             <p className="verify-field-value">
               {permissions.studentIndex ? (
-                '1245/23'
+                studentIndex
               ) : (
                 <span className="verify-hidden-value">
                   <Lock className="verify-lock-icon" /> Skriveno od strane studenta
