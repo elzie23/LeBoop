@@ -3,6 +3,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const { supabase } = require('./supabase.mjs')
 const { signCredential, verifyCredential } = require('./services/credentialService.mjs')
+const { registerOnBlockchain, verifyCredentials, verifyOnBlockchain, revokeOnBlockchain } = require('./services/blockchainService.mjs');
 
 /* const supabase = supabase(); */
 const cors = require('cors');
@@ -11,39 +12,61 @@ app.use(cors({ origin: 'http://localhost:5173' }));
 app.use(express.json());
 
 // POST /credentials, kreiranje i potpisivanje potvrde
-app.post('/credentials', async(req, res) => {
+app.post('/credentials', async (req, res) => {
     try {
-        const {data, error} = await supabase
+
+        // 1. Kreiranje rezultata
+        const { data, error } = await supabase
             .from('results')
             .insert(req.body)
             .select()
-            .single()
+            .single();
 
         if (error) throw error;
 
+        // 2. Digitalno potpisivanje
         const signedCredential = await signCredential(data);
 
-        await supabase
+        // 3. Blockchain registracija
+        const blockchainResult = await registerOnBlockchain(
+            data.id,
+            signedCredential
+        );
+
+        // 4. Spremanje svih podataka
+        const { error: updateError } = await supabase
             .from('results')
-            .update({ 
+            .update({
                 credential_signature: signedCredential,
-                credential_key_id: "sum-demo-2026",
+                credential_key_id: 'sum-demo-2026',
+                blockchain_tx_hash: blockchainResult.transactionHash,
                 status: 'active'
             })
             .eq('id', data.id);
 
+        if (updateError) throw updateError;
+
+        // 5. Odgovor
         res.status(201).json({
-            message: "Result successfully created and signed",
+            message: 'Credential successfully issued',
             resultId: data.id,
-            credential: signedCredential
+            status: 'active',
+            credential: signedCredential,
+            blockchain: {
+                transactionHash: blockchainResult.transactionHash,
+                credentialHash: blockchainResult.credentialHash
+            }
         });
+
     } catch (error) {
         console.error(error);
+
         res.status(500).json({
-            message: "Error creating credential",
+            message: 'Error creating credential'
         });
     }
 });
+
 
 // POST /update
 app.post('/update', async (req, res) => {
@@ -94,6 +117,60 @@ app.post('/sign', async (req, res) => {
     }
 })
 
+// POST credentials/{id}/revoke
+app.post('/credentials/:id/revoke', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        // Dohvati postojeću potvrdu
+        const { data, error } = await supabase
+            .from('results')
+            .select('*')
+            .eq('id', id)
+            .single();
+
+        if (error || !data) {
+            return res.status(404).json({
+                message: 'Credential not found'
+            });
+        }
+
+        if (data.status !== 'active') {
+            return res.status(400).json({
+                message: 'Credential is not active'
+            });
+        }
+
+        // Opoziv na blockchainu
+        const txHash = await revokeOnBlockchain(id);
+
+        // Ažuriranje Supabasea
+        const { error: updateError } = await supabase
+            .from('results')
+            .update({
+                status: 'revoked',
+                revoke_tx_hash: txHash
+            })
+            .eq('id', id);
+
+        if (updateError) throw updateError;
+
+        res.json({
+            message: 'Credential revoked successfully',
+            status: 'revoked',
+            blockchainTxHash: txHash
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).json({
+            message: 'Error revoking credential'
+        });
+    }
+});
+
+
 // POST credentials/verify za verifikaciju
 app.post('/credentials/verify', async (req, res) => {
     try {
@@ -123,6 +200,30 @@ app.post('/credentials/verify', async (req, res) => {
             });
         }
 
+        if (credential !== data.credential_signature) {
+            return res.status(200).json({
+                valid: false,
+                message: 'Credential does not match issued document'
+            });
+        }
+
+
+        const blockchainValid = await verifyOnBlockchain(
+            data.id,
+            credential
+        );
+
+        if (!blockchainValid) {
+            return res.status(200).json({
+                valid: false,
+                status: 'invalid',
+                signatureValid: true,
+                blockchainValid: false,
+                message: 'Blockchain verification failed'
+            });
+        }
+
+
         // 3. Provjera statusa potvrde
         if (data.status !== 'active') {
             return res.status(200).json({
@@ -148,10 +249,11 @@ app.post('/credentials/verify', async (req, res) => {
 
         // 5. Sve provjere su uspješne
         return res.status(200).json({
-            valid: true,
-            status: 'active',
-            message: 'Credential is authentic and valid',
-            credential: payload
+            "valid": true,
+            "status": "active",
+            "signatureValid": true,
+            "blockchainValid": true,
+            "message": "Credential successfully verified"
         });
 
     } catch (error) {

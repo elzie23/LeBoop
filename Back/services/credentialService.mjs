@@ -1,13 +1,10 @@
 import { SignJWT, importPKCS8, importSPKI, jwtVerify } from 'jose';
+import 'dotenv/config'
 
-const privateKeyPem = `-----BEGIN PRIVATE KEY-----
-MC4CAQAwBQYDK2VwBCIEIE1ziyiT5TxHDTT1hITGewtTwP7P0hyFwOmQAHxB6UzZ
------END PRIVATE KEY-----`
+const privateKeyPem = process.env.ISSUER_PRIVATE_KEY
   .replace(/\\n/g, "\n");
 
-const publicKeyPem = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAQMMv9Qchgt4ikf/frWfROlzMlmuRCdZyiycI2ODA7ak=
------END PUBLIC KEY-----`
+const publicKeyPem = process.env.ISSUER_PUBLIC_KEY
   .replace(/\\n/g, "\n");
 
 // Ključeve učitavamo jednom pri pokretanju aplikacije
