@@ -1,87 +1,165 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
-export interface CreateCredentialPayload {
-  passed_at?: string;
-  grade?: number;
-  student_id?: string;
-  course_id?: string;
-  issuer?: string;
+const API_URL =
+  import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+
+export interface SharePermissions {
+  fullName: boolean;
+  studentIndex: boolean;
+  gpa: boolean;
+  totalEcts: boolean;
+  detailedGrades: boolean;
+  erasmusCertificates: boolean;
 }
 
-export interface CreateCredentialResponse {
-  message: string;
-  resultId: string;
-  credential: string;
+export async function createShareLink(data: {
+  studentId: string;
+  credentialIds: string[];
+  permissions: SharePermissions;
+}) {
+  const response = await fetch(`${API_URL}/shares`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(data),
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Greška pri kreiranju poveznice');
+  }
+
+  return result;
 }
 
-export interface VerifyCredentialResponse {
-  valid: boolean;
-  status?: 'active' | 'revoked';
-  message: string;
-  credential?: Record<string, unknown>;
+export async function fetchSharedCredential(token: string) {
+  const response = await fetch(
+    `${API_URL}/shares/${encodeURIComponent(token)}`
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Greška pri dohvaćanju podataka');
+  }
+
+  return result;
 }
 
-export interface BackendResultRow {
+async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const response = await fetch(`${API_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      result.message || `API error: ${response.status}`
+    );
+  }
+
+  return result as T;
+}
+
+export interface BackendResult {
   id: string;
   grade: number;
-  passed_at?: string | null;
-  issued_at?: string | null;
-  status?: string | null;
-  credential_signature?: string | null;
-  universities?: {
-    id?: string;
-    name?: string;
-  } | null;
-  courses?: {
-    id?: string;
-    code?: string;
-    name?: string;
-    ects?: number;
-  } | null;
+  student_id: string;
+  passed_at: string;
+  issued_at: string;
+  status: string;
+  credential_signature?: string;
+  blockchain_tx_hash?: string;
   user?: {
-    id?: string;
-    full_name?: string;
-    role?: string;
-  } | null;
+    id: string;
+    full_name: string;
+    role: string;
+  };
+  courses?: {
+    id: string;
+    name: string;
+    code?: string;
+    ects: number;
+  };
+}
+
+export interface CreateCredentialInput {
+  student_id: string;
+  course_id: string;
+  issuer: string;
+  grade: number;
+  passed_at: string;
+}
+
+export interface CredentialResponse {
+  message: string;
+  resultId: string;
+  status: string;
+  credential: string;
+  blockchain: {
+    transactionHash: string;
+    credentialHash: string;
+  };
+}
+
+export async function fetchBackendResults(): Promise<BackendResult[]> {
+  const result = await apiRequest<{
+    data: BackendResult[];
+  }>('/');
+
+  return result.data || [];
 }
 
 export async function createSignedCredential(
-  payload: CreateCredentialPayload = {}
-): Promise<CreateCredentialResponse> {
-  const res = await fetch(`${API_BASE_URL}/credentials`, {
+  input: CreateCredentialInput
+): Promise<CredentialResponse> {
+  return apiRequest<CredentialResponse>('/credentials', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(input),
   });
+}
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.message || 'Greška pri kreiranju potvrde na backendu.');
+export async function revokeCredential(id: string) {
+  const response = await fetch(
+    `http://localhost:3000/credentials/${id}/revoke`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Greška pri opozivu potvrde');
   }
-  return data;
+
+  return result;
 }
 
 export async function verifySignedCredential(
   credential: string
-): Promise<VerifyCredentialResponse> {
-  const res = await fetch(`${API_BASE_URL}/credentials/verify`, {
+): Promise<{
+  valid: boolean;
+  status?: string;
+  signatureValid?: boolean;
+  blockchainValid?: boolean;
+  message: string;
+}> {
+  return apiRequest('/credentials/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ credential }),
   });
-
-  const data = await res.json();
-  if (!res.ok && !data.message) {
-    throw new Error('Greška pri verifikaciji potvrde na backendu.');
-  }
-  return data;
-}
-
-export async function fetchBackendResults(): Promise<BackendResultRow[]> {
-  const res = await fetch(`${API_BASE_URL}/`);
-  if (!res.ok) {
-    throw new Error('Greška pri dohvaćanju rezultata s backenda.');
-  }
-  const json = await res.json();
-  return Array.isArray(json?.data) ? json.data : [];
 }

@@ -9,6 +9,7 @@ import type { Role, GradeRecord, CertificateRequest } from '../types';
 import {
   createSignedCredential,
   fetchBackendResults,
+  revokeCredential,
 } from '../services/credentialApi';
 
 interface Eip1193Provider {
@@ -22,6 +23,7 @@ declare global {
 }
 
 export interface Web3ContextType {
+  studentId: string | null;
   role: Role | null;
   walletAddress: string | null;
   isSigning: boolean;
@@ -30,6 +32,10 @@ export interface Web3ContextType {
   studentIndex: string;
   grades: GradeRecord[];
   certificates: CertificateRequest[];
+  isLoading: boolean;
+  isDemoMode: boolean;
+  refreshData: () => Promise<void>;
+  revokeCertificate: (id: string) => Promise<void>;
   loginWithRole: (role: Role) => Promise<void>;
   logout: () => void;
   signMessageWithWallet: (message: string) => Promise<string>;
@@ -133,6 +139,9 @@ const Web3Context = createContext<Web3ContextType | undefined>(undefined);
 export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const [isLoading, setIsLoading] = useState(true);
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(true);
   const [role, setRole] = useState<Role | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [isSigning, setIsSigning] = useState(false);
@@ -143,69 +152,74 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({
   const [certificates, setCertificates] =
     useState<CertificateRequest[]>(INITIAL_CERTIFICATES);
 
-  useEffect(() => {
-    let active = true;
+  
+const refreshData = useCallback(async () => {
+  setIsLoading(true);
+  setLastError(null);
 
-    fetchBackendResults()
-      .then((rows) => {
-        if (!active || rows.length === 0) return;
+  try {
+    const rows = await fetchBackendResults();
 
-        const foundName =
-          rows.find((r) => r.user?.role === 'student')?.user?.full_name ||
-          rows[0]?.user?.full_name ||
-          'Luka Marić';
-        const foundIndex = rows[0]?.id ? rows[0].id.slice(0, 8) : '1245/23';
+    setStudentId(rows[0]?.student_id || null);
 
-        setStudentName(foundName);
-        setStudentIndex(foundIndex);
+    if (rows.length === 0) {
+      setIsDemoMode(true);
+      return;
+    }
 
-        const mappedGrades: GradeRecord[] = rows.map((row, idx) => ({
-          id: row.id || `GRD-${String(idx + 1).padStart(3, '0')}`,
-          courseCode: row.courses?.code || `KOL-${idx + 101}`,
-          courseName: row.courses?.name || 'Sveučilišni kolegij',
-          ects: Number(row.courses?.ects) || 6,
-          grade: Number(row.grade) || 5,
-          professor: row.user?.full_name || 'Nastavnik Sveučilišta',
-          date: row.passed_at || row.issued_at || '2026-12-03',
-          signedByUniversity:
-            row.status === 'active' || Boolean(row.credential_signature),
-          signatureHash: row.credential_signature || undefined,
-        }));
+    setIsDemoMode(false);
 
-        const backendCerts: CertificateRequest[] = rows
-          .filter(
-            (row) => row.status === 'active' || Boolean(row.credential_signature)
-          )
-          .map((row, idx) => ({
-            id: row.id || `CERT-DB-${idx + 1}`,
-            studentName: foundName,
-            studentIndex: foundIndex,
-            type: 'ERASMUS_TRANSCRIPT',
-            purpose: row.courses?.name
-              ? `Potvrda o položenom kolegiju — ${row.courses.name}`
-              : 'Službena akademska potvrda',
-            status: 'SIGNED',
-            issuedAt:
-              row.issued_at ||
-              row.passed_at ||
-              new Date().toISOString().slice(0, 10),
-            universitySignature:
-              row.credential_signature || `DB-CREDENTIAL-${row.id}`,
-          }));
+    const foundName =
+      rows.find((r) => r.user?.role === 'student')?.user?.full_name ||
+      rows[0]?.user?.full_name ||
+      'Student';
 
-        setGrades(mappedGrades);
-        if (backendCerts.length > 0) {
-          setCertificates([...backendCerts, ...INITIAL_CERTIFICATES]);
-        }
-      })
-      .catch(() => {
-        // Ako backend nije pokrenut, ostaju INITIAL_GRADES i INITIAL_CERTIFICATES
-      });
+    setStudentName(foundName);
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    // Ovdje zadrži svoje postojeće mapiranje
+    // rows -> GradeRecord[]
+    // rows -> CertificateRequest[]
+
+    const mappedGrades: GradeRecord[] = rows.map((row, idx) => ({
+      id: row.id || `GRD-${idx + 1}`,
+      courseCode: row.courses?.code || `KOL-${idx + 101}`,
+      courseName: row.courses?.name || 'Sveučilišni kolegij',
+      ects: Number(row.courses?.ects) || 6,
+      grade: Number(row.grade),
+      professor: row.user?.full_name || 'Nastavnik Sveučilišta',
+      date: row.passed_at || row.issued_at,
+      signedByUniversity:
+        row.status === 'active' &&
+        Boolean(row.credential_signature),
+      signatureHash: row.credential_signature || undefined,
+    }));
+
+    setGrades(mappedGrades);
+
+    const foundIndex = rows[0]?.id
+      ? rows[0].id.slice(0, 8)
+      : '1245/23';
+
+    setStudentIndex(foundIndex);
+
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Greška pri dohvaćanju podataka';
+
+    setLastError(message);
+    setIsDemoMode(true);
+
+  } finally {
+    setIsLoading(false);
+  }
+}, []);
+
+useEffect(() => {
+  refreshData();
+}, [refreshData]);
+
 
   const loginWithRole = useCallback(async (selectedRole: Role) => {
     setLastError(null);
@@ -331,29 +345,37 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({
     [studentName, studentIndex]
   );
 
-  const signCertificate = useCallback(
-    async (certificateId: string) => {
-      const cert = certificates.find((c) => c.id === certificateId);
-      if (!cert) return;
+  
+const signCertificate = useCallback(
+  async (certificateId: string) => {
+    const cert = certificates.find(
+      (c) => c.id === certificateId
+    );
 
-      const payload = `e-Indeks Službena Potvrda | ID: ${cert.id} | Student: ${cert.studentName} (${cert.studentIndex}) | Vrsta: ${cert.type} | Svrha: ${cert.purpose}`;
-      const walletSignature = await signMessageWithWallet(payload);
+    if (!cert) {
+      throw new Error('Potvrda nije pronađena');
+    }
 
-      let finalSignature = walletSignature;
-      try {
-        const backendResult = await createSignedCredential({
-          passed_at: new Date().toISOString().slice(0, 10),
-          grade: 5,
-        });
-        if (backendResult?.credential) {
-          finalSignature = backendResult.credential;
-        }
-      } catch (err) {
-        console.warn(
-          'Backend /credentials nije dostupan, zadržan wallet potpis:',
-          err
-        );
+    setIsSigning(true);
+    setLastError(null);
+
+    try {
+      const backendResult = await createSignedCredential({
+        student_id: 'STUDENT_UUID',
+        course_id: 'COURSE_UUID',
+        issuer: 'UNIVERSITY_UUID',
+        grade: 5,
+        passed_at: new Date().toISOString().slice(0, 10),
+      });
+
+      if (
+        !backendResult.credential ||
+        backendResult.status !== 'active'
+      ) {
+        throw new Error('Potvrda nije uspješno izdana');
       }
+
+      await refreshData();
 
       setCertificates((prev) =>
         prev.map((c) =>
@@ -362,35 +384,90 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({
                 ...c,
                 status: 'SIGNED',
                 issuedAt: new Date().toISOString().slice(0, 10),
-                universitySignature: finalSignature,
+                universitySignature: backendResult.credential,
               }
             : c
         )
       );
-    },
-    [certificates, signMessageWithWallet]
-  );
+
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Greška pri izdavanju potvrde';
+
+      setLastError(message);
+      throw error;
+
+    } finally {
+      setIsSigning(false);
+    }
+  },
+  [certificates, refreshData]
+);
+
+
+const revokeCertificate = useCallback(
+  async (id: string) => {
+    setIsSigning(true);
+    setLastError(null);
+
+    try {
+      await revokeCredential(id);
+
+      await refreshData();
+
+      setCertificates((prev) =>
+        prev.map((cert) =>
+          cert.id === id
+            ? { ...cert, status: 'REVOKED' }
+            : cert
+        )
+      );
+
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Greška pri opozivu potvrde';
+
+      setLastError(message);
+      throw error;
+
+    } finally {
+      setIsSigning(false);
+    }
+  },
+  [refreshData]
+);
 
   return (
     <Web3Context.Provider
-      value={{
-        role,
-        walletAddress,
-        isSigning,
-        lastError,
-        studentName,
-        studentIndex,
-        grades,
-        certificates,
-        loginWithRole,
-        logout,
-        signMessageWithWallet,
-        signGrade,
-        addAndSignGrade,
-        requestCertificate,
-        signCertificate,
-      }}
-    >
+  value={{
+    role,
+    walletAddress,
+    isSigning,
+    lastError,
+    studentName,
+    studentIndex,
+    grades,
+    certificates,
+    studentId,
+
+    isLoading,
+    isDemoMode,
+    refreshData,
+    revokeCertificate,
+
+    loginWithRole,
+    logout,
+    signMessageWithWallet,
+    signGrade,
+    addAndSignGrade,
+    requestCertificate,
+    signCertificate,
+  }}
+>
       {children}
     </Web3Context.Provider>
   );

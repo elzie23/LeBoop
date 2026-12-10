@@ -19,7 +19,7 @@ export interface CertificateRequest {
   studentIndex: string;
   type: 'ERASMUS_TRANSCRIPT' | 'ENROLLMENT_PROOF' | 'BACHELOR_DIPLOMA';
   purpose: string;
-  status: 'PENDING' | 'SIGNED';
+  status: 'PENDING' | 'SIGNED' | 'REVOKED';
   issuedAt: string;
   universitySignature?: string;
   ipfsCid?: string;

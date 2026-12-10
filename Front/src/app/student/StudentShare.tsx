@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useWeb3 } from '../../context/Web3Context';
 import type { SharedFieldsConfig } from '../../types';
 import { Shield, Copy, Check, ExternalLink } from 'lucide-react';
+import { createShareLink } from '../../services/credentialApi';
 
 const styles = `
   .share-page {
@@ -314,6 +315,22 @@ export const StudentShare: React.FC = () => {
     detailedGrades: false, // Skriveno po defaultu (Selective Disclosure)
     erasmusCertificates: true,
   });
+
+  const createSharePayload = () => {
+    return {
+      student: {
+        ...(config.fullName && {
+          fullName: studentName,
+        }),
+
+        ...(config.studentIndex && {
+          studentIndex,
+        }),
+      },
+
+      permissions: config,
+    };
+  };
 
   const toggleField = (key: keyof SharedFieldsConfig) => {
     setConfig((prev) => ({ ...prev, [key]: !prev[key] }));

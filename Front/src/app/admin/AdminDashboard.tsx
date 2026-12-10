@@ -34,7 +34,7 @@ interface StudentEnrollment {
   studentIndex: string;
   courseCode: string;
   termId: string;
-  grade: number; // 1 - 5
+  grade?: number; // 1 - 5
   passed: boolean;
 }
 
@@ -99,7 +99,6 @@ const INITIAL_ENROLLMENTS: StudentEnrollment[] = [
     studentIndex: '1198/23',
     courseCode: 'WEB3-401',
     termId: 'TERM-2026-W1',
-    grade: 5,
     passed: true,
   },
   {
@@ -117,7 +116,7 @@ const INITIAL_ENROLLMENTS: StudentEnrollment[] = [
     studentIndex: '1245/23',
     courseCode: 'SEC-305',
     termId: 'TERM-2026-W2',
-    grade: 5,
+    grade: 4,
     passed: true,
   },
   {
@@ -658,6 +657,7 @@ const styles = `
   }
 `;
 
+
 export const AdminDashboard: React.FC = () => {
   const { adminSubRole } = useOutletContext<AdminOutletContext>();
   const {
@@ -670,8 +670,29 @@ export const AdminDashboard: React.FC = () => {
     lastError,
   } = useWeb3();
 
-  const [terms, setTerms] = useState<ExamSession[]>(INITIAL_TERMS);
-  const [enrollments, setEnrollments] = useState<StudentEnrollment[]>(INITIAL_ENROLLMENTS);
+const [terms, setTerms] = useState<ExamSession[]>(() =>
+  INITIAL_TERMS.map((term) => ({
+    ...term,
+    locked: adminSubRole === 'registry' ? true : term.locked,
+  }))
+);
+const [enrollments, setEnrollments] = useState<StudentEnrollment[]>(() =>
+  INITIAL_ENROLLMENTS.map((enrollment) => {
+    if (
+      adminSubRole === 'registry' &&
+      enrollment.studentIndex === '1198/23' &&
+      enrollment.courseCode === 'WEB3-401'
+    ) {
+      return {
+        ...enrollment,
+        grade: 5,
+        passed: true,
+      };
+    }
+
+    return enrollment;
+  })
+);
   const [selectedTermId, setSelectedTermId] = useState<string>(INITIAL_TERMS[0].id);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -701,12 +722,12 @@ export const AdminDashboard: React.FC = () => {
         map.set(enr.studentIndex, {
           studentName: enr.studentName,
           studentIndex: enr.studentIndex,
-          gradesSum: enr.grade,
+          gradesSum: enr.grade || 0,
           count: 1,
           totalEcts: enr.passed ? ects : 0,
         });
       } else {
-        existing.gradesSum += enr.grade;
+        existing.gradesSum += enr.grade || 0;
         existing.count += 1;
         if (enr.passed) existing.totalEcts += ects;
       }
@@ -959,6 +980,7 @@ export const AdminDashboard: React.FC = () => {
                         onChange={(e) => handleGradeChange(st.id, Number(e.target.value))}
                         className="admin-grade-select"
                       >
+                        <option value={0}>- (Nepoloženo)</option>
                         <option value={5}>5 (Izvrstan)</option>
                         <option value={4}>4 (Vrlo dobar)</option>
                         <option value={3}>3 (Dobar)</option>
