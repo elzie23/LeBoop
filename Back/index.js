@@ -6,7 +6,7 @@ const { signCredential, verifyCredential } = require('./services/credentialServi
 
 /* const supabase = supabase(); */
 const cors = require('cors');
-app.use(cors({ origin: 'http://localhost:5174' }));
+app.use(cors({ origin: 'http://localhost:5173' }));
 
 app.use(express.json());
 
@@ -15,7 +15,7 @@ app.post('/credentials', async(req, res) => {
     try {
         const {data, error} = await supabase
             .from('results')
-            .insert({passed_at: '2026-12-03', status: 'pending', grade: 1, student_id: '1af53862-9233-48bb-a47e-5e8ea261a14c', course_id: '589a5353-17d1-4351-93fb-22703fda4d07', issuer: '7bd152ac-12f8-48a6-bdc2-28a289a4257d'})
+            .insert(req.body)
             .select()
             .single()
 
@@ -44,6 +44,55 @@ app.post('/credentials', async(req, res) => {
         });
     }
 });
+
+// POST /update
+app.post('/update', async (req, res) => {
+    try {
+        const data = await supabase
+            .from('results')
+            .update({grade: 2, status: 'revoked', credential_signature: ''})
+            .eq('id', '69d89446-2d6b-45f3-9c0f-2a64f4f4a7e4')
+        
+        res.json({message: data});
+    } catch(error) {
+        console.log(error);
+    }
+})
+
+// POST /sign
+app.post('/sign', async (req, res) => {
+    try {
+        const {data, error} = await supabase
+            .from('results')
+            .select()
+            .eq('id', '69d89446-2d6b-45f3-9c0f-2a64f4f4a7e4')
+            .single()
+
+        if (error) throw error;
+
+        const signedCredential = await signCredential(data);
+
+        await supabase
+            .from('results')
+            .update({ 
+                credential_signature: signedCredential,
+                credential_key_id: "sum-demo-2026",
+                status: 'active'
+            })
+            .eq('id', data.id);
+
+        res.status(201).json({
+            message: "Result successfully created and signed",
+            resultId: data.id,
+            credential: signedCredential
+        });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({
+            message: "Error creating credential",
+        });
+    }
+})
 
 // POST credentials/verify za verifikaciju
 app.post('/credentials/verify', async (req, res) => {
@@ -115,19 +164,11 @@ app.post('/credentials/verify', async (req, res) => {
     }
 });
 
-/*app.get('/', (req, res) => {
-  res.json({ message: 'Express backend is running' });
-});*/
-
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
-});
-
 // GET /, dobivanje svih podataka
 app.get('/', async (req, res) => {
     const {data, error} = await supabase 
         .from('results')
-        .select('id, universities ( id, name ), user (id, full_name, role), courses (id, name, ects), grade, issued_at, passed_at, status')
+        .select('id, universities ( id, name ), user (id, full_name, role), courses (id, name, ects), grade, issued_at, passed_at, status, credential_signature')
 
     if(error) {
         console.log(error);
